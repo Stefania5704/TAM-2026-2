@@ -16,7 +16,8 @@
 
 Aplicación en Streamlit con tres secciones y un resumen, cada página con sus propios controles en la barra lateral:
 
-- **Clasificación MNIST**: cómo dos redes "miran" un dígito escrito a mano.
+- **Inicio**: presenta el proyecto: tres temas (clasificar, ajustar una función, pronosticar), una sola herramienta (redes neuronales), y qué cambia en cada uno (entrada, salida, pérdida).
+- **Clasificación MNIST**: cómo dos redes "miran" un dígito escrito a mano. Incluye una **caja de dibujo** (fuente «Dibujar», la de por defecto): dibujas, pulsas **Enviar** y las redes analizan tu dígito; **Borrar** limpia la caja. Requiere `streamlit-drawable-canvas`.
 - **Regresión**: una neurona que aprende una recta, y una red que intenta aprender un coseno o un seno (selector de señal).
 - **Series de tiempo**: pronóstico de un coseno y de una serie con tendencia, estacionalidad y ruido, con ventanas de 1 000 puntos para predecir 200.
 - **Resumen de modelos**: tabla con todos los modelos entrenados y lo aprendido.
@@ -51,7 +52,9 @@ Cuatro modelos, con la misma arquitectura del cuaderno `Parte4TAM.ipynb`: **DNN*
 - **Serie compleja** (40 000 puntos): `0,0005·t + sen(2π·0,05·t) + 0,5·cos(2π·0,1·t) + ruido N(0; 0,15)`, semilla 42. El MSE mínimo alcanzable es la varianza del ruido, `0,15² = 0,0225`.
 - **Corrección de la fuga de datos**: en el ventaneo del cuaderno la ventana de prueba `k` es idéntica a la de entrenamiento `k+1` (se verifica con numpy en la app). Cada señal se entrena dos veces, **versión del cuaderno** y **versión corregida** (partición cronológica 70/10/20 sin ventanas que crucen entre tramos, serie estandarizada con la media y desviación del entrenamiento, EarlyStopping con paciencia 3), y la app las muestra lado a lado.
 
-Las redes de series se entrenan **una sola vez** con `entrenar_series.py`; la app solo lee los archivos de `modelos/series/`.
+Las redes de series precomputadas se entrenan **una sola vez** con `entrenar_series.py`; la app lee los archivos de `modelos/series/` (SimpleRNN, LSTM y GRU siempre salen de ahí).
+
+**Laboratorio en vivo** (arriba de las dos páginas de series, con los controles dentro de la página, no en la barra lateral). La señal se regenera al instante (solo numpy) al mover la pendiente, las frecuencias y amplitudes, el ruido σ o la semilla. Con `w`, `p`, las épocas y los pasos autoregresivos, el botón **Entrenar DNN** entrena una DNN en vivo (partición cronológica 70/10/20, EarlyStopping con paciencia 3, `restore_best_weights=True`; unos 5 a 15 s en una VM de 4 núcleos) y muestra MSE, MAE, la gráfica 2 × 2 y la comparación con el piso del ruido σ². El interruptor **Quitar la tendencia antes de modelar** resta una recta ajustada solo con el entrenamiento, modela el residuo, se la vuelve a sumar al pronóstico y muestra lado a lado el error con y sin la corrección. La opción **Entrenar también las recurrentes (lento)** usa una ventana más corta, muestra el tiempo estimado antes de correr y solo entrena al pulsar su propio botón. Los resultados se guardan en `st.session_state` según los valores de los controles: nada se reentrena al mover un control, y si lo mostrado ya no corresponde a los controles aparece el aviso «Los controles cambiaron; pulsa Entrenar DNN para actualizar».
 
 ## Qué se puede ver en la app
 
@@ -64,11 +67,11 @@ Las redes de series se entrenan **una sola vez** con `entrenar_series.py`; la ap
 | → Comparación | Exactitud, épocas usadas, curvas de entrenamiento y validación con la época donde paró EarlyStopping, comparación sin normalizar contra normalizada, cómo detectar sobreajuste, matrices de confusión y dígitos que la densa falla. |
 | **Regresión** → Regresión lineal | Datos contra predicción, curva MSE de entrenamiento y validación, y `m` y `b` aprendidos contra los reales. |
 | → Regresión: coseno y seno | Selector de señal. La red del cuaderno falla (y por qué), recetas mejoradas comparadas con números, y un laboratorio para entrenar tu propia red. |
-| **Series de tiempo** → Pronóstico del coseno | Qué es el ventaneo (w y p), los cuatro modelos, resultados, gráfica 2 × 2 (predicción directa y autoregresiva, con selector de ventana) y la corrección de la fuga de datos. |
+| **Series de tiempo** → Pronóstico del coseno | Qué es el ventaneo (w y p), los cuatro modelos, resultados, gráfica 2 × 2 (predicción directa y autoregresiva, con selector de ventana) y la corrección de la fuga de datos. Arriba, un laboratorio en vivo (genera la señal y entrena una DNN). Las explicaciones largas están en secciones desplegables. |
 | → Serie compleja | La señal y sus tres componentes, el ventaneo, los cuatro modelos, el piso del ruido, por qué la DNN gana, la fuga de datos con su versión corregida y la comparación con el coseno. |
 | **Balance** → Resumen de modelos | Tabla con parámetros, exactitud o error en prueba y épocas usadas de todos los modelos (MNIST, regresión y series). |
 
-El dígito puede venir del conjunto de prueba de MNIST, de la carpeta `mis_imagenes/`, de una imagen subida o de la cámara. Las fotos reales pasan por `preprocesamiento.py` para quedar en el formato MNIST.
+El dígito puede venir de la caja de dibujo, del conjunto de prueba de MNIST, de la carpeta `mis_imagenes/`, de una imagen subida o de la cámara. Las fotos reales pasan por `preprocesamiento.py` para quedar en el formato MNIST.
 
 ## Archivos
 
@@ -76,7 +79,8 @@ El dígito puede venir del conjunto de prueba de MNIST, de la carpeta `mis_image
 MNIST_Regresion_SeriesTiempo/
 ├── app.py                 portero: carga el estilo y define las páginas (st.navigation)
 ├── paginas/
-│   ├── mnist.py               clasificación MNIST (5 pestañas)
+│   ├── inicio.py              página de inicio (presentación del proyecto)
+│   ├── mnist.py               clasificación MNIST (caja de dibujo + 5 pestañas)
 │   ├── regresion_lineal.py    regresión de una recta
 │   ├── regresion_coseno.py    regresión de un coseno o un seno (selector de señal)
 │   ├── pronostico_coseno.py   series de tiempo: pronóstico del coseno con ventanas
@@ -88,7 +92,8 @@ MNIST_Regresion_SeriesTiempo/
 ├── regresion_resumen.py   deja los resultados de regresión listos para metricas.json (y entrena el seno)
 ├── series.py              datos, ventaneo, modelos y predicción autoregresiva de las series
 ├── entrenar_series.py     entrena las series una vez y guarda modelos, métricas y predicciones
-├── series_ui.py           tablas, curvas, gráfica 2×2 y diagramas de las páginas de series
+├── series_ui.py           tablas, curvas, gráfica 2×2, diagramas y el laboratorio en vivo de las páginas de series
+├── series_vivo.py         (sin Streamlit) genera la señal con tus valores y entrena la DNN en vivo
 ├── visualizaciones.py     funciones de dibujo, curvas y la convolución hecha con numpy
 ├── preprocesamiento.py    convierte una foto real al formato MNIST
 ├── estilo.css             tipografías y colores de la página

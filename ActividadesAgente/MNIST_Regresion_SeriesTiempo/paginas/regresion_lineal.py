@@ -16,30 +16,6 @@ METRICAS, _ = cargar_resultados()
 PRE = (METRICAS or {}).get("regresion", {}).get("lineal")
 
 # ---------------------------------------------------------------------------
-# Barra lateral: controles de ESTA página
-# ---------------------------------------------------------------------------
-with st.sidebar:
-    st.markdown("## Controles")
-    m_real = st.slider("Pendiente (m)", -5.0, 5.0, 3.0, 0.5,
-                       help="Qué tan inclinada es la recta: cuánto sube y por cada unidad que sube x.")
-    b_real = st.slider("Intercepto (b)", -10.0, 10.0, 1.0, 0.5,
-                       help="Dónde corta la recta al eje y (el valor de y cuando x = 0).")
-    ruido = st.slider("Nivel de ruido", 0.0, 5.0, 0.0, 0.25,
-                      help="Desviación estándar del ruido gaussiano que se le suma a y. "
-                           "0 = datos perfectos.")
-    entrenar = st.button("Entrenar", type="primary", width="stretch")
-    st.caption("Mover los controles no entrena: pulsa **Entrenar** (tarda unos 15 s).")
-
-if entrenar:
-    with st.spinner("Entrenando la neurona (100 épocas)…"):
-        import regresion as R                     # TensorFlow se importa solo cuando hace falta
-        st.session_state["res_lineal"] = R.entrenar_lineal(m_real, b_real, ruido)
-elif "res_lineal" not in st.session_state and PRE is not None:
-    st.session_state["res_lineal"] = PRE          # resultado precalculado (m = 3, b = 1, sin ruido)
-
-res = st.session_state.get("res_lineal")
-
-# ---------------------------------------------------------------------------
 # Texto de introducción
 # ---------------------------------------------------------------------------
 st.markdown("<div class='hero'><div><h1>Una neurona que aprende una recta</h1>"
@@ -53,8 +29,33 @@ st.markdown("<div class='nota'><b>Analogía.</b> Imagina que tienes una regla y 
             "Entrenar es ir moviendo esos dos mandos poquito a poquito, mirando cada vez cuánto se "
             "aleja la regla de los puntos, hasta que el error ya no baja.</div>", unsafe_allow_html=True)
 
+# ---------------------------------------------------------------------------
+# Controles de ESTA página (en el cuerpo, bien visibles)
+# ---------------------------------------------------------------------------
+with st.container(border=True):
+    st.markdown("#### Controles")
+    k_m, k_b, k_r = st.columns(3, gap="large")
+    m_real = k_m.slider("Pendiente (m)", -5.0, 5.0, 3.0, 0.5,
+                        help="Qué tan inclinada es la recta: cuánto sube y por cada unidad que sube x.")
+    b_real = k_b.slider("Intercepto (b)", -10.0, 10.0, 1.0, 0.5,
+                        help="Dónde corta la recta al eje y (el valor de y cuando x = 0).")
+    ruido = k_r.slider("Nivel de ruido", 0.0, 5.0, 0.0, 0.25,
+                       help="Desviación estándar del ruido gaussiano que se le suma a y. "
+                            "0 = datos perfectos.")
+    entrenar = st.button("Entrenar", type="primary", key="entrenar_lineal")
+    st.caption("Mover los controles no entrena: pulsa **Entrenar** (tarda unos 15 s).")
+
+if entrenar:
+    with st.spinner("Entrenando la neurona (100 épocas)…"):
+        import regresion as R                     # TensorFlow se importa solo cuando hace falta
+        st.session_state["res_lineal"] = R.entrenar_lineal(m_real, b_real, ruido)
+elif "res_lineal" not in st.session_state and PRE is not None:
+    st.session_state["res_lineal"] = PRE          # resultado precalculado (m = 3, b = 1, sin ruido)
+
+res = st.session_state.get("res_lineal")
+
 if res is None:
-    st.info("Pulsa **Entrenar** en la barra lateral para entrenar la neurona.")
+    st.info("Pulsa **Entrenar** para entrenar la neurona.")
     st.stop()
 
 # Aviso si los controles ya no coinciden con lo que se entrenó

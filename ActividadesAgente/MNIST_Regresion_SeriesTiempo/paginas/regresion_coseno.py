@@ -112,6 +112,9 @@ elif ESTADO not in st.session_state:
 # ---------------------------------------------------------------------------
 # Introducción
 # ---------------------------------------------------------------------------
+st.info("**Los controles están en la barra lateral (a la izquierda):** la señal (coseno o seno) arriba y, más "
+        "abajo, el laboratorio con frecuencia, neuronas, capas y el botón **Entrenar**. Si no ves la barra, "
+        "ábrela con la flecha « » de la esquina superior izquierda.", icon=":material/tune:")
 st.markdown("<div class='hero'><div><h1>Aprender una onda: cuando una red pequeña no alcanza</h1>"
             f"<p class='bajada'>La señal es un {senal} de 2 Hz medido durante 4 segundos: sube y baja "
             "8 veces. Le damos a la red solo el tiempo <b>t</b> y le pedimos el valor de la onda en ese "

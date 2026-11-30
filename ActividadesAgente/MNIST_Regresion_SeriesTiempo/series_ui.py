@@ -1,15 +1,20 @@
 """
 Piezas visuales que comparten las páginas de «Series de tiempo».
 
-Aquí NO se entrena nada ni se importa TensorFlow: todo se dibuja a partir de los archivos que
-dejó entrenar_series.py (resultados.json y predicciones.npz).
+Casi todo se dibuja a partir de los archivos que dejó entrenar_series.py (resultados.json y
+predicciones.npz). La excepción es laboratorio(): genera la señal con controles y, SOLO al pulsar
+«Entrenar DNN», entrena en vivo con series_vivo.py (TensorFlow se importa en ese momento).
 """
+import sys
+import time
+
 import altair as alt
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
 
+import series_vivo as V
 import visualizaciones as viz
 from comun import miles, mostrar, num
 
@@ -139,21 +144,24 @@ def datos_ventana(arr, senal, version, pos, w, p):
 def metricas_ventana(d):
     """MSE de la predicción directa y de la autoregresiva en esa ventana, por modelo."""
     filas = []
-    for n in NOMBRES:
+    for n in (n for n in NOMBRES if n in d["directa"]):
         filas.append({"Modelo": n,
                       "MSE directo": num(float(np.mean((d["directa"][n] - d["real"]) ** 2)), 4),
-                      "MSE autoregresivo": num(float(np.mean((d["ar"][n] - d["real"]) ** 2)), 4)})
+                      "MSE autoregresivo": num(float(np.mean((d["ar"][n] - d["real"][:len(d["ar"][n])]) ** 2)), 4)})
     return pd.DataFrame(filas)
 
 
 def figura_2x2(d, w, p, n_ctx_izq):
-    """Izquierda: predicción directa de los 200 puntos. Derecha: autoregresiva (el error se acumula)."""
-    fig, ejes = plt.subplots(2, 2, figsize=(13, 8.2))
+    """Izquierda: predicción directa de los p puntos. Derecha: autoregresiva (el error se acumula).
+    Una fila por grupo de modelos presente en d (DNN; SimpleRNN, LSTM y GRU): 2 × 2 con los cuatro."""
+    grupos = [g for g in (["DNN"], ["SimpleRNN", "LSTM", "GRU"]) if any(n in d["directa"] for n in g)]
+    fig, ejes = plt.subplots(len(grupos), 2, figsize=(13, 4.1 * len(grupos)), squeeze=False)
     fig.patch.set_alpha(0)
     x_ven = np.arange(w)
     x_fut = np.arange(w, w + p)
     c0 = max(0, w - n_ctx_izq)
-    for fila, grupo in enumerate([["DNN"], ["SimpleRNN", "LSTM", "GRU"]]):
+    for fila, grupo in enumerate(grupos):
+        grupo = [n for n in grupo if n in d["directa"]]
         izq, der = ejes[fila]
         izq.plot(np.arange(c0, w), d["ventana"][c0:], color=CONTEXTO, lw=1.6, label="Ventana de entrada")
         der.plot(x_ven, d["ventana"], color=CONTEXTO, lw=1.2, label="Ventana de entrada")
@@ -161,8 +169,8 @@ def figura_2x2(d, w, p, n_ctx_izq):
             ax.plot(x_fut, d["real"], color=viz.CIRUELA, lw=2.4, label="Realidad")
         for n in grupo:
             izq.plot(x_fut, d["directa"][n], TRAZO[n], color=COLOR[n], lw=2, label=f"Predicción {n}")
-            der.plot(x_fut, d["ar"][n], TRAZO[n], color=COLOR[n], lw=2, label=f"Autoregresivo {n}")
-        nombre_grupo = "DNN" if fila == 0 else "recurrentes (SimpleRNN, LSTM, GRU)"
+            der.plot(x_fut[:len(d["ar"][n])], d["ar"][n], TRAZO[n], color=COLOR[n], lw=2, label=f"Autoregresivo {n}")
+        nombre_grupo = "DNN" if grupo == ["DNN"] else "recurrentes (" + ", ".join(grupo) + ")"
         izq.set_title(f"Predicción directa de {p} puntos — {nombre_grupo}", fontsize=11, color=viz.CIRUELA)
         der.set_title(f"Predicción autoregresiva (error acumulado) — {nombre_grupo}", fontsize=11, color=viz.CIRUELA)
         for ax in (izq, der):
@@ -177,8 +185,8 @@ def figura_2x2(d, w, p, n_ctx_izq):
 def error_acumulado(d):
     """Gráfico de líneas: error cuadrático acumulado de la predicción autoregresiva, paso a paso."""
     filas = []
-    for n in NOMBRES:
-        acum = np.cumsum((d["ar"][n] - d["real"]) ** 2)
+    for n in (n for n in NOMBRES if n in d["ar"]):
+        acum = np.cumsum((d["ar"][n] - d["real"][:len(d["ar"][n])]) ** 2)
         filas += [{"modelo": n, "paso": s + 1, "error acumulado": float(v)} for s, v in enumerate(acum)]
     g = (alt.Chart(pd.DataFrame(filas)).mark_line(strokeWidth=2.2)
          .encode(x=alt.X("paso:Q", title="paso hacia el futuro (puntos)"),
@@ -210,6 +218,307 @@ def bloque_predicciones(arr, cfg, senal, version, clave, etiqueta_tiempo, n_ctx_
     with c2:
         st.markdown("**Cómo se acumula el error autoregresivo**")
         st.altair_chart(error_acumulado(d), width="stretch")
+
+
+# ---------------------------------------------------------------------------
+# Laboratorio en vivo: genera la señal y entrena una DNN (compartido por las dos páginas)
+# ---------------------------------------------------------------------------
+def linea(t, v, color, altura, titulo_y, dominio=None, estilo=True, titulo_x="tiempo t"):
+    """Una línea de altair (t, valor) con el estilo de la app."""
+    df = pd.DataFrame({"t": t, "valor": v})
+    esc = alt.Scale(domain=dominio) if dominio else alt.Scale(zero=False)
+    g = (alt.Chart(df).mark_line(color=color, strokeWidth=1.6)
+         .encode(x=alt.X("t:Q", title=titulo_x), y=alt.Y("valor:Q", scale=esc, title=titulo_y),
+                 tooltip=[alt.Tooltip("t:Q", format=".3f"), alt.Tooltip("valor:Q", format=".3f")])
+         .properties(height=altura))
+    return viz._estilo_altair(g) if estilo else g
+
+
+def _fm(x):
+    """Error con 4 decimales (5 si es muy pequeño) y coma decimal."""
+    return num(x, 5 if x < 0.001 else 4)
+
+
+def _guardar(cache, orden, clave, valor, maximo=8):
+    """Guarda en la caché de la sesión y borra lo más viejo si hay demasiado (la memoria no crece sin límite)."""
+    cache[clave] = valor
+    if clave in orden:
+        orden.remove(clave)
+    orden.append(clave)
+    while len(orden) > maximo:
+        cache.pop(orden.pop(0), None)
+
+
+def _grafico_mse(filas, piso):
+    """Barras del MSE en prueba por modelo/variante, con la línea del piso del ruido."""
+    g = (alt.Chart(pd.DataFrame(filas)).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+         .encode(x=alt.X("etiqueta:N", sort=None, title=None, axis=alt.Axis(labelAngle=0, labelLimit=140)),
+                 y=alt.Y("MSE:Q", title="MSE en prueba"),
+                 color=alt.Color("modelo:N", scale=alt.Scale(domain=NOMBRES, range=[COLOR[n] for n in NOMBRES]),
+                                 legend=None),
+                 tooltip=["etiqueta", alt.Tooltip("MSE:Q", format=".5f")]).properties(height=260))
+    if piso > 0:
+        g = g + (alt.Chart(pd.DataFrame({"y": [piso]})).mark_rule(strokeDash=[6, 4], color=viz.CIRUELA, size=2)
+                 .encode(y="y:Q"))
+    return viz._estilo_altair(g)
+
+
+def _resultados_dnn(senal, variantes, rec, sigma):
+    """Métricas, comparación con el piso del ruido, gráfica 2 × 2 y errores de lo ya entrenado."""
+    piso = sigma ** 2
+    sin = next((r for r in variantes if not r["quitar_tendencia"]), None)
+    con = next((r for r in variantes if r["quitar_tendencia"]), None)
+    principal = variantes[-1]
+    y, w, p = principal["y"], principal["w"], principal["p"]
+
+    st.markdown("**Error de la DNN en el tramo de prueba** (el último 20 % de la serie, que no vio al entrenar)")
+    if sin and con:
+        a, b = st.columns(2, gap="large")
+        for col, r, titulo in ((a, sin, "Sin quitar la tendencia"), (b, con, "Quitando la tendencia")):
+            m = r["modelos"]["DNN"]
+            with col:
+                st.markdown(f"**{titulo}**")
+                m1, m2, m3 = st.columns(3)
+                if r is con:
+                    s = sin["modelos"]["DNN"]
+                    dl = lambda x, y0: f"{(x - y0) / y0 * 100:+.0f} %".replace(".", ",") if y0 > 0 else None
+                    m1.metric("MSE (directa)", _fm(m["mse"]), dl(m["mse"], s["mse"]), delta_color="inverse")
+                    m2.metric("MAE (directa)", _fm(m["mae"]), dl(m["mae"], s["mae"]), delta_color="inverse")
+                    m3.metric("MSE autoregresivo", _fm(m["mse_ar"]), dl(m["mse_ar"], s["mse_ar"]), delta_color="inverse")
+                else:
+                    m1.metric("MSE (directa)", _fm(m["mse"]))
+                    m2.metric("MAE (directa)", _fm(m["mae"]))
+                    m3.metric("MSE autoregresivo", _fm(m["mse_ar"]))
+        mejora = sin["modelos"]["DNN"]["mse"] / max(con["modelos"]["DNN"]["mse"], 1e-12)
+        st.markdown(
+            "<div class='nota'><b>Lectura.</b> "
+            + (f"Quitar la tendencia dejó el MSE directo en {_fm(con['modelos']['DNN']['mse'])} contra "
+               f"{_fm(sin['modelos']['DNN']['mse'])} sin quitarla (<b>{num(mejora, 1)} veces</b> "
+               f"{'menos' if mejora >= 1 else 'más'} error). "
+               if mejora >= 1 else
+               f"Con estos valores quitar la tendencia <b>no ayudó</b>: MSE {_fm(con['modelos']['DNN']['mse'])} "
+               f"contra {_fm(sin['modelos']['DNN']['mse'])} sin quitarla (si la serie casi no tiene tendencia, "
+               "la recta ajustada solo agrega ruido). ")
+            + "Los porcentajes de la derecha comparan contra la versión sin corregir (más bajo = mejor).</div>",
+            unsafe_allow_html=True)
+    else:
+        m = principal["modelos"]["DNN"]
+        m1, m2, m3 = st.columns(3)
+        m1.metric("MSE (directa)", _fm(m["mse"]))
+        m2.metric("MAE (directa)", _fm(m["mae"]))
+        m3.metric("MSE autoregresivo", _fm(m["mse_ar"]))
+        if principal["quitar_tendencia"]:
+            st.caption("Esta versión quita la tendencia. Para ver cuánto cambia el error contra la versión sin "
+                       "corregir, deja activado el interruptor y pulsa Entrenar DNN otra vez.")
+
+    # --- contra el piso del ruido ---
+    mejor = principal["modelos"]["DNN"]["mse"]
+    if piso > 0:
+        st.markdown(f"**Contra el piso del ruido.** Con σ = {num(sigma, 2)}, el MSE mínimo alcanzable es "
+                    f"σ² = {num(piso, 4)}. La DNN queda en {_fm(mejor)}, es decir "
+                    f"**{num(mejor / piso, 1)} veces el piso**"
+                    + (f" (y {num(max(mejor - piso, 0), 4)} de ese error todavía era evitable)." if mejor > piso
+                       else " (por debajo del piso: con pocas ventanas de prueba puede pasar por azar)."))
+    else:
+        st.markdown("**Contra el piso del ruido.** Con σ = 0 no hay ruido: el piso es 0 y todo el error es "
+                    "evitable (lo que aún no aprendió la red).")
+    filas = [{"etiqueta": "DNN sin quitar tendencia" if r is sin else "DNN quitando tendencia", "modelo": "DNN",
+              "MSE": r["modelos"]["DNN"]["mse"]} for r in variantes]
+    if rec:
+        filas += [{"etiqueta": n, "modelo": n, "MSE": rec["modelos"][n]["mse"]} for n in V.MODELOS_RECURRENTES]
+    st.altair_chart(_grafico_mse(filas, piso), width="stretch")
+    st.caption("Línea punteada: piso del ruido σ²" if piso > 0 else "Sin ruido (σ = 0): no hay línea de piso.")
+    m = principal["modelos"]["DNN"]
+    st.caption(f"DNN: {m['usadas']} épocas usadas (mejor: {m['mejor']}), {m['seg']} s entrenando y "
+               f"{m['seg_ar']} s en la predicción autoregresiva de {principal['pasos_ar']} pasos. Ventanas: "
+               f"{principal['ventanas']['entrenamiento']} de entrenamiento, {principal['ventanas']['validacion']} "
+               f"de validación y {principal['ventanas']['prueba']} de prueba.")
+
+    # --- recurrentes entrenadas en vivo ---
+    if rec:
+        st.markdown(f"**Recurrentes entrenadas en vivo** (ventana más corta: {rec['w_modelo']} puntos, para que "
+                    "sea rápido; predicen los mismos p puntos)")
+        st.dataframe(pd.DataFrame([{"Modelo": n, "MSE directo": _fm(rec["modelos"][n]["mse"]),
+                                    "MAE directo": _fm(rec["modelos"][n]["mae"]),
+                                    "MSE autoregresivo": _fm(rec["modelos"][n]["mse_ar"]),
+                                    "Épocas": rec["modelos"][n]["usadas"],
+                                    "Segundos": rec["modelos"][n]["seg"] + rec["modelos"][n]["seg_ar"]}
+                                   for n in V.MODELOS_RECURRENTES]), hide_index=True, width="stretch")
+
+    # --- gráfica 2x2 ---
+    n_v = len(principal["ini_te"])
+    st.markdown("**Predicciones** (ventanas del último 20 % de la serie)")
+    pos = st.slider("Ventana de prueba a mirar", 1, n_v, n_v, key=f"viv_{senal}_ventana_{n_v}_{int(principal['quitar_tendencia'])}") - 1
+    i = int(principal["ini_te"][pos])
+    d = {"k": pos, "inicio": i, "ventana": y[i:i + w], "real": principal["real"][pos],
+         "directa": {"DNN": principal["directa"]["DNN"][pos]}, "ar": {"DNN": principal["ar"]["DNN"][pos]}}
+    if rec:
+        for n in V.MODELOS_RECURRENTES:
+            d["directa"][n] = rec["directa"][n][pos]
+            d["ar"][n] = rec["ar"][n][pos]
+    mostrar(figura_2x2(d, w, p, w if senal == "coseno" else min(100, w)))
+    if not rec:
+        st.caption("Con solo la DNN la figura tiene una fila. Si entrenas también las recurrentes, se completa el 2 × 2.")
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        st.markdown("**Error de esta ventana**")
+        st.dataframe(metricas_ventana(d), hide_index=True, width="stretch")
+    with c2:
+        st.markdown("**Cómo se acumula el error autoregresivo**")
+        st.altair_chart(error_acumulado(d), width="stretch")
+
+
+@st.fragment
+def laboratorio(senal):
+    """
+    Controles + señal + entrenamiento en vivo. Es un fragmento: mover un control solo vuelve a ejecutar ESTA
+    función (no toda la página), así la señal se redibuja al instante. Entrenar solo ocurre al pulsar el botón.
+    """
+    pr = V.PERFILES[senal]
+    k = lambda s: f"viv_{senal}_{s}"
+    est = st.session_state.setdefault(k("estado"), {"cache": {}, "orden": [], "mostrar": None,
+                                                    "rec": {}, "orden_rec": [], "mostrar_rec": None, "tiempo": None})
+    lo, hi = pr["rango_f"]
+
+    # ---------------- controles de la señal ----------------
+    st.markdown("#### Genera la señal")
+    st.caption("Estos controles están aquí, no en la barra lateral. La señal se redibuja al instante (no entrena nada).")
+    with st.container(border=True):
+        c = st.columns(4, gap="medium")
+        pend = c[0].slider("Pendiente de la tendencia", *pr["rango_pendiente"], pr["pendiente"], pr["paso_pendiente"],
+                           format=pr["fmt_pendiente"], key=k("pend"))
+        sigma = c[1].slider("Ruido σ", 0.0, 1.0, pr["sigma"], 0.01, key=k("sigma"),
+                            help="Desviación estándar del ruido gaussiano. El MSE mínimo alcanzable es σ².")
+        semilla = c[2].number_input("Semilla del ruido", 0, 99999, pr["semilla"], 1, key=k("semilla"))
+        c[3].markdown(f"<div class='nota'>y(t) = tendencia + {pr['nom1'].lower()} + {pr['nom2'].lower()} + ruido"
+                      f"<br>{miles(pr['n'])} puntos</div>", unsafe_allow_html=True)
+        c = st.columns(4, gap="medium")
+        f1 = c[0].slider(f"Frecuencia 1 · {pr['nom1'].lower()} ({pr['unidad_f']})", lo, hi, pr["f1"], pr["paso_f"],
+                         format=pr["fmt_f"], key=k("f1"))
+        a1 = c[1].slider("Amplitud 1", 0.0, 2.0, pr["a1"], 0.05, key=k("a1"))
+        f2 = c[2].slider(f"Frecuencia 2 · {pr['nom2'].lower()} ({pr['unidad_f']})", lo, hi, pr["f2"], pr["paso_f"],
+                         format=pr["fmt_f"], key=k("f2"))
+        a2 = c[3].slider("Amplitud 2", 0.0, 2.0, pr["a2"], 0.05, key=k("a2"))
+
+    g = V.generar(senal, pend, f1, a1, f2, a2, sigma, semilla)
+    t, y = g["t"], g["y"]
+    xt = f"tiempo ({pr['unidad_t']})" if pr["unidad_t"] else "tiempo t"
+    base = linea(t[::10], y[::10], viz.ORQUIDEA, 230, "y(t)", estilo=False, titulo_x=xt)
+    tend = (alt.Chart(pd.DataFrame({"t": t[::10], "valor": g["tendencia"][::10]}))
+            .mark_line(color=viz.CIRUELA, strokeWidth=2.6).encode(x="t:Q", y="valor:Q"))
+    st.markdown("**La señal completa** (la línea oscura es solo la tendencia)")
+    st.altair_chart(viz._estilo_altair(base + tend), width="stretch")
+    z = pr["zoom"]
+    a, b, c3 = st.columns(3, gap="large")
+    with a:
+        st.markdown("**Tendencia**")
+        st.altair_chart(linea(t[::40], g["tendencia"][::40], viz.CIRUELA, 180, "tendencia", titulo_x=xt), width="stretch")
+    with b:
+        st.markdown("**Estacionalidad** (un tramo)")
+        st.altair_chart(linea(t[:z:max(1, z // 1000)], g["estacionalidad"][:z:max(1, z // 1000)], viz.SALVIA, 180,
+                              "estacionalidad", titulo_x=xt), width="stretch")
+    with c3:
+        st.markdown("**Ruido** (un tramo)")
+        st.altair_chart(linea(t[:z:max(1, z // 1000)], g["ruido"][:z:max(1, z // 1000)], viz.ORO_ROSA, 180,
+                              "ruido", titulo_x=xt), width="stretch")
+
+    # ---------------- controles del entrenamiento ----------------
+    st.markdown("#### Entrena una DNN con esta señal")
+    with st.container(border=True):
+        c = st.columns(4, gap="medium")
+        w = c[0].slider("Ventana w (puntos que ve)", 100, 2000, 1000, 100, key=k("w"))
+        p = c[1].slider("Horizonte p (puntos a predecir)", 20, 400, 200, 20, key=k("p"))
+        epocas = c[2].slider("Épocas máximas", 5, 60, 20, 5, key=k("epocas"),
+                             help="Con EarlyStopping (paciencia 3) suele parar antes.")
+        pasos = c[3].slider("Pasos autoregresivos", 10, 400, 200, 10, key=k("pasos"),
+                            help="Cuántos puntos se predicen uno a uno (se recorta a p).")
+        pasos = min(pasos, p)
+        c = st.columns([1, 1, 1], gap="medium", vertical_alignment="bottom")
+        quitar = c[0].toggle("Quitar la tendencia antes de modelar", key=k("detr"),
+                             help="Resta una recta ajustada SOLO con el 70 % de entrenamiento, modela el residuo "
+                                  "y se la vuelve a sumar al pronóstico. Entrena también la versión sin quitarla, "
+                                  "para comparar lado a lado.")
+        usar_rec = c[1].toggle("Entrenar también las recurrentes (lento)", key=k("rec"))
+        entrenar = c[2].button("Entrenar DNN", type="primary", width="stretch", key=k("entrenar"))
+
+    P = (pend, f1, a1, f2, a2, sigma, int(semilla), w, p, epocas, pasos)
+    necesarias = [(P, False)] + ([(P, True)] if quitar else [])
+    cache, orden = est["cache"], est["orden"]
+
+    if entrenar:
+        faltan = [n for n in necesarias if n not in cache]
+        if not faltan:
+            st.toast("Ya estaba entrenado con estos valores: no se repite.")
+        t0 = time.time()
+        for (_, detr) in faltan:
+            frio = "series" not in sys.modules
+            with st.spinner("Entrenando la DNN" + (" (la primera vez carga TensorFlow, unos segundos más)" if frio else "")
+                            + ("… quitando la tendencia" if detr else "…")):
+                res = V.entrenar_vivo(y, ["DNN"], w, p, epocas, pasos, detr)
+            res["y"], res["P"] = y, P
+            _guardar(cache, orden, (P, detr), res)
+        est["mostrar"] = necesarias
+        if faltan:
+            est["tiempo"] = round(time.time() - t0, 1)
+
+    # ---------------- recurrentes (opcional, lento) ----------------
+    w_rec = ep_rec = None
+    if usar_rec:
+        with st.container(border=True):
+            c = st.columns(3, gap="medium", vertical_alignment="bottom")
+            w_rec = c[0].slider("Ventana de las recurrentes", 50, 300, 100, 50, key=k("w_rec"),
+                                help="Más corta que la de la DNN: leer 1 000 pasos con una recurrente tarda mucho.")
+            ep_rec = c[1].slider("Épocas de las recurrentes", 1, 10, 3, 1, key=k("ep_rec"))
+            w_rec = min(w_rec, w)
+            seg_est = V.estimar_recurrentes(pr["n"], w_rec, p, ep_rec, pasos)
+            lanzar_rec = c[2].button(f"Entrenar recurrentes (≈ {seg_est:.0f} s)", width="stretch", key=k("entrenar_rec"))
+            st.caption(f"Estimación de SimpleRNN + LSTM + GRU: **unos {seg_est:.0f} s** ({seg_est / 60:.1f} min), "
+                       "medida en esta VM (4 núcleos, sin GPU) y redondeada hacia arriba. Si no quieres esperar, baja "
+                       "las épocas, la ventana de las recurrentes o los pasos autoregresivos. No es parte de «Entrenar DNN»: "
+                       "solo corre al pulsar este botón.")
+        clave_rec = (P, quitar, w_rec, ep_rec)
+        if lanzar_rec and clave_rec not in est["rec"]:
+            t0 = time.time()
+            with st.spinner(f"Entrenando SimpleRNN, LSTM y GRU (≈ {seg_est:.0f} s)…"):
+                r = V.entrenar_vivo(y, V.MODELOS_RECURRENTES, w, p, ep_rec, pasos, quitar, w_modelo=w_rec)
+            r["P"] = P
+            _guardar(est["rec"], est["orden_rec"], clave_rec, r, maximo=3)
+            est["mostrar_rec"] = clave_rec
+            est["tiempo_rec"] = round(time.time() - t0, 1)
+            est["estimado_rec"] = round(seg_est)
+        elif lanzar_rec:
+            est["mostrar_rec"] = clave_rec
+            st.toast("Las recurrentes ya estaban entrenadas con estos valores.")
+
+    # ---------------- qué mostrar ----------------
+    if all(n in cache for n in necesarias):
+        est["mostrar"], rancio = necesarias, False
+    else:
+        rancio = est["mostrar"] is not None
+    if est["mostrar"] is None or any(n not in cache for n in est["mostrar"]):
+        st.info("Aún no hay resultados con estos valores: pulsa **Entrenar DNN** (tarda unos segundos).")
+        return
+    if rancio:
+        st.info("Los controles cambiaron; pulsa Entrenar DNN para actualizar. Abajo se ven los resultados de los "
+                "valores anteriores.", icon=":material/update:")
+    elif est["tiempo"] is not None:
+        st.caption(f"Último entrenamiento: {est['tiempo']} s en total (reloj de pared; incluye cargar TensorFlow la "
+                   "primera vez). Resultados guardados en esta sesión: cambiar un control no reentrena.")
+    variantes = [cache[n] for n in est["mostrar"]]
+    sigma_mostrado = variantes[-1]["P"][5]
+
+    rec = None
+    if usar_rec and est["mostrar_rec"] in est["rec"]:
+        cand = est["rec"][est["mostrar_rec"]]
+        principal = variantes[-1]
+        if cand["P"] == principal["P"] and cand["quitar_tendencia"] == principal["quitar_tendencia"]:
+            rec = cand
+            if est.get("tiempo_rec"):
+                st.caption(f"Recurrentes: entrené en {est['tiempo_rec']} s (estimado: {est.get('estimado_rec')} s).")
+        else:
+            st.info("Las recurrentes se entrenaron con otros valores; pulsa «Entrenar recurrentes» para actualizarlas.",
+                    icon=":material/update:")
+    _resultados_dnn(senal, variantes, rec, sigma_mostrado)
 
 
 # ---------------------------------------------------------------------------

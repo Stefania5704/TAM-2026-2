@@ -5,7 +5,8 @@ Reproduce el cuaderno (40 000 puntos, ventanas w = 1000 y p = 200, DNN / SimpleR
 explica por qué el MSE mínimo alcanzable es la varianza del ruido, muestra la fuga de datos del
 cuaderno con su versión corregida y cierra comparando con la señal simple (el coseno).
 
-Todo se LEE de modelos/series/ (lo genera entrenar_series.py); esta página no entrena nada.
+Arriba hay un laboratorio EN VIVO (series_ui.laboratorio): generas la serie, quitas la tendencia y entrenas una DNN
+en segundos. Todo lo demás se LEE de modelos/series/ (lo genera entrenar_series.py).
 """
 import math
 
@@ -47,65 +48,41 @@ st.markdown(
 # ---------------------------------------------------------------------------
 # 1. La señal y sus tres componentes
 # ---------------------------------------------------------------------------
-st.markdown("## 1. La señal y sus tres componentes")
+st.markdown("## 1. La señal y sus tres componentes, y una DNN en vivo")
 st.markdown("La serie es la **suma** de tres piezas: &nbsp; **y(t) = tendencia + estacionalidad + ruido**.")
-
-
-def linea(t, v, color, altura, titulo_y, dominio=None, estilo=True):
-    df = pd.DataFrame({"t": t, "valor": v})
-    esc = alt.Scale(domain=dominio) if dominio else alt.Scale(zero=False)
-    g = (alt.Chart(df).mark_line(color=color, strokeWidth=1.6)
-         .encode(x=alt.X("t:Q", title="tiempo t"), y=alt.Y("valor:Q", scale=esc, title=titulo_y),
-                 tooltip=[alt.Tooltip("t:Q", format=".1f"), alt.Tooltip("valor:Q", format=".3f")])
-         .properties(height=altura))
-    return viz._estilo_altair(g) if estilo else g
-
-
-n_zoom = 2000                       # primeros 200 instantes (2 000 puntos), como en el cuaderno
-st.markdown("**La señal completa** (la línea oscura es solo la tendencia)")
-base = linea(T[::20], Y[::20], viz.ORQUIDEA, 230, "y(t)", estilo=False)
-tend = (alt.Chart(pd.DataFrame({"t": T[::20], "valor": ARR["compleja_tendencia"][::20]}))
-        .mark_line(color=viz.CIRUELA, strokeWidth=2.6).encode(x="t:Q", y="valor:Q"))
-st.altair_chart(viz._estilo_altair(base + tend), width="stretch")
-
-a, b, c = st.columns(3, gap="large")
-with a:
-    st.markdown("**Tendencia** &nbsp; 0,0005 · t")
-    st.altair_chart(linea(T[::40], ARR["compleja_tendencia"][::40], viz.CIRUELA, 230, "tendencia"),
-                    width="stretch")
-    st.markdown("Es la **dirección de fondo**: la serie sube despacio, de 0 a 2 en 4 000 instantes. "
-                "Analogía: el nivel del mar que sube un poquito cada año mientras las olas van y vienen.")
-with b:
-    st.markdown("**Estacionalidad** &nbsp; sen(2π·0,05·t) + 0,5·cos(2π·0,1·t)")
-    st.altair_chart(linea(T[:n_zoom], ARR["compleja_estacionalidad"][:n_zoom], viz.SALVIA, 230, "estacionalidad"),
-                    width="stretch")
-    st.markdown("Es el **patrón que se repite**: un ciclo cada 20 instantes (200 puntos) mezclado con otro más "
-                "rápido, cada 10. Analogía: las estaciones del año. Es la parte que un modelo sí puede aprender.")
-with c:
-    st.markdown("**Ruido** &nbsp; normal(0 ; 0,15)")
-    st.altair_chart(linea(T[:n_zoom], ARR["compleja_ruido"][:n_zoom], viz.ORO_ROSA, 230, "ruido"),
-                    width="stretch")
-    st.markdown("Son **sacudidas al azar**, distintas en cada instante e independientes entre sí (semilla 42). "
-                "Analogía: el viento que mueve la veleta de un lado a otro: no hay forma de saber hacia dónde "
-                "irá en el próximo segundo.")
-st.caption("Tendencia y señal completa: toda la serie. Estacionalidad y ruido: solo los primeros 200 instantes, "
-           "para que se vea el detalle.")
+ui.laboratorio("compleja")
+with st.expander("¿Qué es cada componente? Explicación y analogías"):
+    st.markdown("**Tendencia** (por defecto 0,0005 · t). Es la **dirección de fondo**: la serie sube despacio, de 0 a 2 "
+                "en 4 000 instantes. Analogía: el nivel del mar que sube un poquito cada año mientras las olas van y vienen.")
+    st.markdown("**Estacionalidad** (por defecto sen(2π·0,05·t) + 0,5·cos(2π·0,1·t)). Es el **patrón que se repite**: "
+                "un ciclo cada 20 instantes (200 puntos) mezclado con otro más rápido, cada 10. Analogía: las "
+                "estaciones del año. Es la parte que un modelo sí puede aprender.")
+    st.markdown("**Ruido** (por defecto normal(0 ; 0,15), semilla 42). Son **sacudidas al azar**, distintas en cada "
+                "instante e independientes entre sí. Analogía: el viento que mueve la veleta de un lado a otro: no hay "
+                "forma de saber hacia dónde irá en el próximo segundo.")
+    st.caption("Los gráficos de tendencia, estacionalidad y ruido del laboratorio muestran un tramo (estacionalidad y "
+               "ruido) para que se vea el detalle.")
 
 # ---------------------------------------------------------------------------
 # 2. El ventaneo
 # ---------------------------------------------------------------------------
 st.markdown("## 2. El ventaneo: qué ve el modelo y qué debe predecir")
-st.markdown(
-    f"El modelo no recibe la serie entera. Recibe una **ventana de entrada** de **w = {miles(W)} puntos** seguidos "
-    f"y debe predecir el **horizonte** de los **p = {P} puntos** que vienen después. Para armar el siguiente "
-    f"ejemplo se desplaza la ventana p puntos. Con los 40 000 puntos salen "
-    f"{CU['ventanas']['entrenamiento']} ejemplos de entrenamiento y {CU['ventanas']['prueba']} de prueba "
-    "(con el ventaneo del cuaderno).")
+st.caption(f"El modelo recibe w = {miles(W)} puntos seguidos y debe predecir los p = {P} puntos siguientes "
+           f"(valores por defecto; en el laboratorio puedes cambiarlos). Salen {CU['ventanas']['entrenamiento']} "
+           f"ejemplos de entrenamiento y {CU['ventanas']['prueba']} de prueba con el ventaneo del cuaderno.")
+with st.expander("¿Qué ve el modelo y qué debe predecir? Explicación"):
+    st.markdown(
+        f"El modelo no recibe la serie entera. Recibe una **ventana de entrada** de **w = {miles(W)} puntos** seguidos "
+        f"y debe predecir el **horizonte** de los **p = {P} puntos** que vienen después. Para armar el siguiente "
+        f"ejemplo se desplaza la ventana p puntos. Con los 40 000 puntos salen "
+        f"{CU['ventanas']['entrenamiento']} ejemplos de entrenamiento y {CU['ventanas']['prueba']} de prueba "
+        "(con el ventaneo del cuaderno).")
 mostrar(ui.diagrama_ventaneo(Y, 12000, W, P))
-st.markdown("<div class='nota'><b>Analogía.</b> Es como mirar el pulso de un paciente durante los últimos "
-            f"{miles(W)} latidos para anticipar los próximos {P}. Una ventana más larga da más contexto pero "
-            "cuesta más de procesar; un horizonte más largo es más difícil de acertar.</div>",
-            unsafe_allow_html=True)
+with st.expander("Analogía: el pulso del paciente"):
+    st.markdown("<div class='nota'><b>Analogía.</b> Es como mirar el pulso de un paciente durante los últimos "
+                f"{miles(W)} latidos para anticipar los próximos {P}. Una ventana más larga da más contexto pero "
+                "cuesta más de procesar; un horizonte más largo es más difícil de acertar.</div>",
+                unsafe_allow_html=True)
 
 # ---------------------------------------------------------------------------
 # 3. Resultados de la versión del cuaderno
@@ -125,26 +102,31 @@ with x2:
     st.altair_chart(ui.grafico_piso(CU, PISO), width="stretch")
 
 st.markdown("### Predicción directa y autoregresiva")
-st.markdown(
-    f"- **Directa (izquierda):** de una vez, los {P} puntos siguientes. Se muestran solo los últimos 100 puntos "
-    "de la ventana de entrada para que se vea el detalle.\n"
-    "- **Autoregresiva (derecha):** un punto a la vez; cada predicción se agrega a la ventana y se vuelve a "
-    "predecir. Se dibuja también la realidad, para ver cómo se separa la predicción a medida que el error se acumula.")
+with st.expander("¿Qué diferencia hay entre predicción directa y autoregresiva?"):
+    st.markdown(
+        f"- **Directa (izquierda):** de una vez, los {P} puntos siguientes. Se muestran solo los últimos 100 puntos "
+        "de la ventana de entrada para que se vea el detalle.\n"
+        "- **Autoregresiva (derecha):** un punto a la vez; cada predicción se agrega a la ventana y se vuelve a "
+        "predecir. Se dibuja también la realidad, para ver cómo se separa la predicción a medida que el error se acumula.")
+st.caption("Izquierda: directa (los p puntos de una vez). Derecha: autoregresiva (un punto a la vez; el error se acumula).")
 ui.bloque_predicciones(ARR, CFG, "compleja", "cuaderno", "ventana_ts_cuaderno", tiempo, n_ctx_izq=100)
 
 # ---------------------------------------------------------------------------
 # 4. El piso del ruido
 # ---------------------------------------------------------------------------
 st.markdown("## 4. ¿Qué tan bajo puede llegar el error? El piso del ruido")
-st.markdown(
-    "El ruido se sortea al azar en cada punto: **ningún modelo puede predecirlo**, por bueno que sea. "
-    "Aunque un modelo aprendiera a la perfección la tendencia y la estacionalidad, el valor real seguiría "
-    "desviándose de su predicción por el ruido, en promedio 0,15 hacia cada lado. El MSE promedia esas "
-    "desviaciones al cuadrado, así que el **mejor MSE posible es la varianza del ruido**:")
+st.markdown("El ruido se sortea al azar en cada punto: **ningún modelo puede predecirlo**. El **mejor MSE posible es la varianza del ruido**:")
+with st.expander("¿Por qué el error no puede bajar de σ²? Explicación"):
+    st.markdown(
+        "El ruido se sortea al azar en cada punto: **ningún modelo puede predecirlo**, por bueno que sea. "
+        "Aunque un modelo aprendiera a la perfección la tendencia y la estacionalidad, el valor real seguiría "
+        "desviándose de su predicción por el ruido, en promedio 0,15 hacia cada lado. El MSE promedia esas "
+        "desviaciones al cuadrado, así que el **mejor MSE posible es la varianza del ruido**:")
 st.latex(r"\mathrm{MSE}_{\min} = \sigma^2_{\text{ruido}} = 0{,}15^2 = 0{,}0225")
-st.markdown("<div class='nota'><b>Analogía.</b> Es el temblor de pulso de un arquero perfecto: sabe exactamente "
-            "dónde apuntar, pero la flecha siempre cae un poquito corrida. Ese corrimiento no es culpa de "
-            "su técnica y no se puede entrenar para quitarlo.</div>", unsafe_allow_html=True)
+with st.expander("Analogía: el temblor de pulso del arquero"):
+    st.markdown("<div class='nota'><b>Analogía.</b> Es el temblor de pulso de un arquero perfecto: sabe exactamente "
+                "dónde apuntar, pero la flecha siempre cae un poquito corrida. Ese corrimiento no es culpa de "
+                "su técnica y no se puede entrenar para quitarlo.</div>", unsafe_allow_html=True)
 filas_piso = []
 for n in ui.NOMBRES:
     for clave, nom in (("cuaderno", "cuaderno"), ("corregida", "corregida")):
@@ -166,32 +148,37 @@ actualizaciones = lotes * CFG["epocas"]
 mc = CU["modelos"]
 st.markdown(
     f"En la versión del cuaderno la DNN logra un MSE de {num(mc['DNN']['mse_prueba'], 3)}, y las recurrentes entre "
-    f"{num(min(mc[n]['mse_prueba'] for n in ui.NOMBRES[1:]), 3)} y {num(max(mc[n]['mse_prueba'] for n in ui.NOMBRES[1:]), 3)}. "
-    "Es lo contrario de lo que suele decirse («las recurrentes son para series de tiempo»), y tiene explicación:")
-st.markdown(
-    f"1. **Secuencias de {miles(W)} pasos.** Una red recurrente lee la ventana punto por punto y, para aprender, "
-    f"la señal de error tiene que viajar {miles(W)} pasos hacia atrás. En ese viaje se va apagando (gradientes que "
-    f"se desvanecen) o se dispara. LSTM y GRU lo manejan mejor que SimpleRNN, pero {miles(W)} pasos siguen siendo "
-    "muchos. La DNN, en cambio, ve todos los puntos a la vez: no hay nada que recordar.\n"
-    f"2. **Pocas épocas.** Con {n_tr} ejemplos y lotes de {CFG['lote']} hay {lotes} lotes por época, es decir solo "
-    f"**{actualizaciones} actualizaciones de pesos** en {CFG['epocas']} épocas. A una red con memoria y puertas "
-    "le hace falta mucho más entrenamiento que a una capa densa simple para ordenar sus 32 «casillas».\n"
-    "3. **Datos sin estandarizar.** La serie no está centrada: arranca cerca de 0 pero la tendencia la lleva "
-    "hasta valores cercanos a 3,5. Las recurrentes usan tanh, que se «satura» (se aplana) con valores grandes y "
-    "aprende peor; la DNN con ReLU lo tolera mejor. Estandarizar centra la serie en 0 y le da escala 1.\n"
-    "4. **Hay poco que recordar.** El patrón es suave y se repite cada 200 puntos: con ver la ventana completa "
-    "la DNN ya tiene lo necesario. La memoria sofisticada de LSTM/GRU se luce cuando hay dependencias largas "
-    "y complicadas, y aquí no las hay.")
-cm = CO["modelos"]
-_rec = [cm[n]["mse_prueba"] for n in ui.NOMBRES[1:]]
-st.markdown(
-    f"**¿Y con la versión corregida?** Estandarizada y con hasta {CFG['epocas_max_corregida']} épocas y EarlyStopping, "
-    + (f"la DNN sigue ganando ({num(cm['DNN']['mse_prueba'], 3)} contra {num(min(_rec), 3)}–{num(max(_rec), 3)} de las "
-       "recurrentes): estandarizar y entrenar con paro temprano <b>no</b> cerró la brecha por sí solo. "
-       if mejor_co == "DNN" else
-       f"el mejor pasa a ser {mejor_co}. ")
-    + "Ojo: esa prueba trae además el problema de la tendencia (sección 6), así que no aísla bien el efecto de cada ajuste.",
-    unsafe_allow_html=True)
+    f"{num(min(mc[n]['mse_prueba'] for n in ui.NOMBRES[1:]), 3)} y {num(max(mc[n]['mse_prueba'] for n in ui.NOMBRES[1:]), 3)}: "
+    "lo contrario de lo que suele decirse («las recurrentes son para series de tiempo»).")
+with st.expander("¿Por qué ocurre? Cuatro razones (y qué pasa con la versión corregida)"):
+    st.markdown(
+        f"En la versión del cuaderno la DNN logra un MSE de {num(mc['DNN']['mse_prueba'], 3)}, y las recurrentes entre "
+        f"{num(min(mc[n]['mse_prueba'] for n in ui.NOMBRES[1:]), 3)} y {num(max(mc[n]['mse_prueba'] for n in ui.NOMBRES[1:]), 3)}. "
+        "Es lo contrario de lo que suele decirse («las recurrentes son para series de tiempo»), y tiene explicación:")
+    st.markdown(
+        f"1. **Secuencias de {miles(W)} pasos.** Una red recurrente lee la ventana punto por punto y, para aprender, "
+        f"la señal de error tiene que viajar {miles(W)} pasos hacia atrás. En ese viaje se va apagando (gradientes que "
+        f"se desvanecen) o se dispara. LSTM y GRU lo manejan mejor que SimpleRNN, pero {miles(W)} pasos siguen siendo "
+        "muchos. La DNN, en cambio, ve todos los puntos a la vez: no hay nada que recordar.\n"
+        f"2. **Pocas épocas.** Con {n_tr} ejemplos y lotes de {CFG['lote']} hay {lotes} lotes por época, es decir solo "
+        f"**{actualizaciones} actualizaciones de pesos** en {CFG['epocas']} épocas. A una red con memoria y puertas "
+        "le hace falta mucho más entrenamiento que a una capa densa simple para ordenar sus 32 «casillas».\n"
+        "3. **Datos sin estandarizar.** La serie no está centrada: arranca cerca de 0 pero la tendencia la lleva "
+        "hasta valores cercanos a 3,5. Las recurrentes usan tanh, que se «satura» (se aplana) con valores grandes y "
+        "aprende peor; la DNN con ReLU lo tolera mejor. Estandarizar centra la serie en 0 y le da escala 1.\n"
+        "4. **Hay poco que recordar.** El patrón es suave y se repite cada 200 puntos: con ver la ventana completa "
+        "la DNN ya tiene lo necesario. La memoria sofisticada de LSTM/GRU se luce cuando hay dependencias largas "
+        "y complicadas, y aquí no las hay.")
+    cm = CO["modelos"]
+    _rec = [cm[n]["mse_prueba"] for n in ui.NOMBRES[1:]]
+    st.markdown(
+        f"**¿Y con la versión corregida?** Estandarizada y con hasta {CFG['epocas_max_corregida']} épocas y EarlyStopping, "
+        + (f"la DNN sigue ganando ({num(cm['DNN']['mse_prueba'], 3)} contra {num(min(_rec), 3)}–{num(max(_rec), 3)} de las "
+           "recurrentes): estandarizar y entrenar con paro temprano <b>no</b> cerró la brecha por sí solo. "
+           if mejor_co == "DNN" else
+           f"el mejor pasa a ser {mejor_co}. ")
+        + "Ojo: esa prueba trae además el problema de la tendencia (secciones 1 y 6), así que no aísla bien el efecto de cada ajuste.",
+        unsafe_allow_html=True)
 st.markdown("<div class='nota'><b>Moraleja.</b> No existe «el mejor modelo»: depende de los datos, del largo de la "
             "ventana, del tiempo de entrenamiento y del preprocesamiento. Una DNN sencilla y bien alimentada "
             "puede ganarle a una arquitectura más famosa. Por eso se comparan, no se asume.</div>",
@@ -202,36 +189,40 @@ st.markdown("<div class='nota'><b>Moraleja.</b> No existe «el mejor modelo»: d
 # ---------------------------------------------------------------------------
 fuga = CU["fuga"]
 st.markdown("## 6. Una corrección: la prueba del cuaderno no es independiente")
-st.markdown(
-    f"En el cuaderno, la ventana de **prueba k** empieza {P} puntos después de la de **entrenamiento k**, que es "
-    "justo donde empieza la de **entrenamiento k+1**: las dos se desplazan p puntos. Comparé las ventanas "
-    "con numpy, punto a punto:")
+st.caption("En el cuaderno, la ventana de prueba k es idéntica a la de entrenamiento k+1 (comprobado con numpy, punto a punto).")
+with st.expander("¿Por qué la prueba del cuaderno no es independiente?"):
+    st.markdown(
+        f"En el cuaderno, la ventana de **prueba k** empieza {P} puntos después de la de **entrenamiento k**, que es "
+        "justo donde empieza la de **entrenamiento k+1**: las dos se desplazan p puntos. Comparé las ventanas "
+        "con numpy, punto a punto:")
 c1, c2, c3 = st.columns(3)
 c1.metric("Entradas de prueba idénticas a una de entrenamiento", f"{fuga['entradas_identicas']} de {fuga['comparadas']}")
 c2.metric("Horizontes idénticos", f"{fuga['horizontes_identicos']} de {fuga['comparadas']}")
 c3.metric("Diferencia máxima", num(max(fuga["dif_max_entrada"], fuga["dif_max_horizonte"]), 1))
 mostrar(ui.diagrama_fuga(W, P))
-st.markdown(
-    "<div class='nota'><b>Qué significa.</b> No son «casi iguales»: son <i>exactamente</i> iguales. De las "
-    f"{fuga['ventanas_prueba']} ventanas de prueba, {fuga['prueba_repetida_en_entrenamiento']} están completas "
-    "(entrada y respuesta) en el conjunto de entrenamiento. La «validación» del cuaderno es esa misma prueba, así "
-    "que además las curvas de validación mienten. <br><br><b>Analogía.</b> Es dejar que el estudiante vea el "
-    "examen mientras estudia: la nota sube, pero no mide si aprendió a resolver problemas nuevos. Con ruido "
-    "esto es más grave: una red puede <i>memorizar</i> el ruido de esas ventanas y parecer mejor de lo que es."
-    "</div>", unsafe_allow_html=True)
+with st.expander("Qué significa y analogía del examen"):
+    st.markdown(
+        "<div class='nota'><b>Qué significa.</b> No son «casi iguales»: son <i>exactamente</i> iguales. De las "
+        f"{fuga['ventanas_prueba']} ventanas de prueba, {fuga['prueba_repetida_en_entrenamiento']} están completas "
+        "(entrada y respuesta) en el conjunto de entrenamiento. La «validación» del cuaderno es esa misma prueba, así "
+        "que además las curvas de validación mienten. <br><br><b>Analogía.</b> Es dejar que el estudiante vea el "
+        "examen mientras estudia: la nota sube, pero no mide si aprendió a resolver problemas nuevos. Con ruido "
+        "esto es más grave: una red puede <i>memorizar</i> el ruido de esas ventanas y parecer mejor de lo que es."
+        "</div>", unsafe_allow_html=True)
 
 st.markdown("### La versión corregida")
-st.markdown(
-    "1. **Partición cronológica:** el primer 70 % de la serie para entrenar, el siguiente 10 % para validar y el "
-    "último 20 % para probar. Las ventanas se arman *dentro* de cada tramo, de modo que ninguna cruza de uno a "
-    "otro: el modelo se prueba con un futuro que no ha visto. Es lo que pasa en la vida real: se entrena con el "
-    "pasado y se pronostica lo que viene.\n"
-    f"2. **Estandarización con el entrenamiento:** a toda la serie se le resta la media del entrenamiento "
-    f"({num(CO['media'], 3)}) y se divide por su desviación ({num(CO['desv'], 3)}). Se usan solo datos del "
-    "entrenamiento para no «filtrar» información del futuro. Las métricas se devuelven a las unidades originales.\n"
-    f"3. **EarlyStopping:** se detiene el entrenamiento cuando la validación no mejora en {CFG['paciencia']} épocas "
-    f"seguidas y se restauran los mejores pesos (`restore_best_weights=True`), con un máximo de "
-    f"{CFG['epocas_max_corregida']} épocas.")
+with st.expander("¿Qué cambia en la versión corregida? Tres ajustes"):
+    st.markdown(
+        "1. **Partición cronológica:** el primer 70 % de la serie para entrenar, el siguiente 10 % para validar y el "
+        "último 20 % para probar. Las ventanas se arman *dentro* de cada tramo, de modo que ninguna cruza de uno a "
+        "otro: el modelo se prueba con un futuro que no ha visto. Es lo que pasa en la vida real: se entrena con el "
+        "pasado y se pronostica lo que viene.\n"
+        f"2. **Estandarización con el entrenamiento:** a toda la serie se le resta la media del entrenamiento "
+        f"({num(CO['media'], 3)}) y se divide por su desviación ({num(CO['desv'], 3)}). Se usan solo datos del "
+        "entrenamiento para no «filtrar» información del futuro. Las métricas se devuelven a las unidades originales.\n"
+        f"3. **EarlyStopping:** se detiene el entrenamiento cuando la validación no mejora en {CFG['paciencia']} épocas "
+        f"seguidas y se restauran los mejores pesos (`restore_best_weights=True`), con un máximo de "
+        f"{CFG['epocas_max_corregida']} épocas.")
 mostrar(ui.diagrama_cronologico(RES["puntos"], {k: tuple(v) for k, v in CO["tramos"].items()}))
 st.caption(f"Ventanas: {CO['ventanas']['entrenamiento']} de entrenamiento, {CO['ventanas']['validacion']} de validación "
            f"y {CO['ventanas']['prueba']} de prueba. Repetidas entre prueba y entrenamiento: "
@@ -257,20 +248,24 @@ for n in ui.NOMBRES:
                         "Parte del MSE que es sesgo": f"{float(e.mean()) ** 2 / float(np.mean(e ** 2)) * 100:.0f} %",
                         "MSE sin el sesgo": num(float(e.var()), 3)})
 st.markdown("#### ¿Por qué la versión corregida sale peor?")
-st.markdown(
-    f"A primera vista es raro: el error de la versión corregida es mayor que el del cuaderno. No es que la "
-    f"corrección empeore los modelos: es que **la prueba del cuaderno estaba contaminada** y la corregida es "
-    f"una prueba honesta. Y esa prueba trae una dificultad real: la **tendencia**. En el entrenamiento la serie "
-    f"vale en promedio {num(float(Y[:tr_fin].mean()), 2)}; en el tramo de prueba, {num(float(Y[pr_ini:].mean()), 2)}. "
-    "Los modelos nunca vieron esos niveles, y casi todo su error es un **sesgo** (predicen por debajo de la realidad):")
+st.caption("La prueba corregida es honesta y trae una dificultad real: la tendencia. Casi todo el error es sesgo (los modelos predicen por debajo de la realidad).")
+with st.expander("¿Por qué el error de la corregida es mayor? Explicación"):
+    st.markdown(
+        f"A primera vista es raro: el error de la versión corregida es mayor que el del cuaderno. No es que la "
+        f"corrección empeore los modelos: es que **la prueba del cuaderno estaba contaminada** y la corregida es "
+        f"una prueba honesta. Y esa prueba trae una dificultad real: la **tendencia**. En el entrenamiento la serie "
+        f"vale en promedio {num(float(Y[:tr_fin].mean()), 2)}; en el tramo de prueba, {num(float(Y[pr_ini:].mean()), 2)}. "
+        "Los modelos nunca vieron esos niveles, y casi todo su error es un **sesgo** (predicen por debajo de la realidad):")
 st.dataframe(pd.DataFrame(filas_sesgo), hide_index=True, width="stretch")
 st.markdown("<div class='nota'><b>Lectura.</b> Quitando el sesgo, el MSE de los cuatro modelos baja mucho: la "
-            "estacionalidad sí la captan. Lo que no logran es «subir de nivel» con la tendencia. "
-            "<b>Analogía:</b> aprendiste a predecir las olas mirando un mar que estaba a 0,7 m; cuando el nivel "
-            "del mar sube a 1,8 m, tus olas siguen bien dibujadas pero todas quedan más abajo de lo real. "
-            "Para series con tendencia se suele <i>quitar la tendencia</i> (restarla o trabajar con diferencias) antes "
-            "de modelar: es el siguiente paso natural, pero no está en el cuaderno y aquí no lo apliqué.</div>",
+            "estacionalidad sí la captan. Lo que no logran es «subir de nivel» con la tendencia. Para series con "
+            "tendencia se suele <i>quitar la tendencia</i> antes de modelar: <b>en el laboratorio de la sección 1 "
+            "puedes probarlo</b> (interruptor «Quitar la tendencia antes de modelar»).</div>",
             unsafe_allow_html=True)
+with st.expander("Analogía: el nivel del mar"):
+    st.markdown("Aprendiste a predecir las olas mirando un mar que estaba a 0,7 m; cuando el nivel del mar sube a "
+                "1,8 m, tus olas siguen bien dibujadas pero todas quedan más abajo de lo real. Restarle al mar su "
+                "nivel de fondo (la tendencia) antes de aprender las olas, y sumárselo al final, arregla justo eso.")
 st.markdown("**Predicciones de la versión corregida** (ventanas del último 20 % de la serie)")
 ui.bloque_predicciones(ARR, CFG, "compleja", "corregida", "ventana_ts_corregida", tiempo, n_ctx_izq=100)
 

@@ -4,6 +4,7 @@ Página «Dígitos escritos a mano» — cómo ven un dígito una red DENSA y un
 Todo lo de MNIST vive aquí. El selector "Elige un dígito" de la barra lateral
 solo existe en esta página.
 """
+import hashlib
 import os
 
 import altair as alt
@@ -11,10 +12,11 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from PIL import Image
+from streamlit_drawable_canvas import st_canvas
 
 import visualizaciones as viz
 from comun import AQUI, MODELOS, cargar_resultados, exigir_modelos, miles, mostrar, num, pct
-from preprocesamiento import preparar_imagen
+from preprocesamiento import lienzo_a_gris, lienzo_vacio, preparar_dibujo, preparar_imagen
 
 # ===========================================================================
 # 1. CARGAR MODELOS Y RESULTADOS (una sola vez)
@@ -62,12 +64,78 @@ def analizar(vista_bytes):
 with st.sidebar:
     st.markdown("## Elige un dígito")
     fuente = st.radio("¿De dónde sale la imagen?",
-                      ["Ejemplos de MNIST", "Carpeta del proyecto", "Subir imagen", "Cámara"],
+                      ["Dibujar", "Ejemplos de MNIST", "Carpeta del proyecto", "Subir imagen", "Cámara"],
                       label_visibility="collapsed")
 
-    vista, etiqueta_real, nombre_fuente = None, None, ""
+vista, etiqueta_real, nombre_fuente = None, None, ""
 
-    if fuente == "Ejemplos de MNIST":
+# ---------------------------------------------------------------------------
+# Caja de dibujo (solo con la fuente «Dibujar»). Va en el área principal, arriba.
+# El lienzo es un componente que reejecuta al trazar; por eso vive en un fragmento:
+# trazar solo reejecuta la caja, y NO se analiza nada hasta pulsar «Enviar».
+# ---------------------------------------------------------------------------
+if fuente == "Dibujar":
+    st.session_state.setdefault("lienzo_n", 0)
+
+    def _borrar_lienzo():
+        st.session_state["lienzo_n"] += 1          # otra clave = lienzo nuevo y vacío
+
+    @st.fragment
+    def caja_dibujo():
+        res = st_canvas(fill_color="rgba(255, 255, 255, 0)", stroke_width=20, stroke_color="#FFFFFF",
+                        background_color="#000000", height=280, width=280, drawing_mode="freedraw",
+                        return_image_data=True, key=f"lienzo_{st.session_state['lienzo_n']}")
+        gris = lienzo_a_gris(res.image_data) if res.image_data is not None else None
+        hay_dibujo = not lienzo_vacio(gris)
+        b1, b2 = st.columns(2)
+        enviar = b1.button("Enviar", type="primary", width="stretch", key="dibujo_enviar")
+        b2.button("Borrar", width="stretch", key="dibujo_borrar", on_click=_borrar_lienzo)
+        firma = hashlib.md5(gris.tobytes()).hexdigest() if hay_dibujo else None
+        if enviar:
+            if not hay_dibujo:
+                st.warning("Dibuja un dígito antes de enviarlo")
+            else:
+                st.session_state["dibujo_vista"] = preparar_dibujo(res.image_data)[1]
+                st.session_state["dibujo_firma"] = firma
+                st.rerun()                          # reejecuta TODA la página con el dígito nuevo
+        elif hay_dibujo and firma != st.session_state.get("dibujo_firma"):
+            st.caption("Tienes un dibujo sin enviar")
+
+    st.markdown("## Dibuja un dígito")
+    col_dibujo, col_resultado = st.columns([1, 1.4], gap="large")
+    with col_dibujo:
+        st.caption("Dibuja con el ratón (o el dedo) y pulsa **Enviar**. «Borrar» limpia la caja "
+                   "pero conserva el último dígito enviado.")
+        caja_dibujo()
+    vista = st.session_state.get("dibujo_vista")
+    nombre_fuente = "dibujo"
+    with col_resultado:
+        if vista is None:
+            st.info("Dibuja un número del 0 al 9 en la caja negra y pulsa **Enviar**: aquí verás lo que "
+                    "reciben las redes y qué responde cada una.")
+        else:
+            vista = np.ascontiguousarray(vista, dtype=np.uint8)
+            _cnn, _densa = analizar(vista.tobytes())
+            r1, r2, r3 = st.columns([1, 1, 1])
+            r1.image(viz.digito_grande(vista, 200), caption="Lo que reciben las redes (28 × 28)",
+                     width="stretch")
+            for col, nombre, clase, p in [(r2, "Red convolucional", "cnn", _cnn["salida"]),
+                                          (r3, "Red densa", "densa", _densa["salida"])]:
+                d = int(p.argmax())
+                col.markdown(f"<div class='prediccion {clase}'><div class='modelo'>{nombre}</div>"
+                             f"<div class='numero'>{d}</div>"
+                             f"<div>confianza <span class='confianza'>{pct(float(p[d]))}</span></div></div>",
+                             unsafe_allow_html=True)
+            st.caption("Tu dibujo pasó por `preprocesamiento.py`: se recortó, se escaló a 20 px y se centró "
+                       "por su centro de masa, igual que las fotos. Abajo está el análisis completo del "
+                       "último dígito enviado.")
+
+with st.sidebar:
+    if fuente == "Dibujar":
+        st.caption("Dibuja en la caja del área principal y pulsa **Enviar**. Las redes analizan solo "
+                   "el último dígito enviado.")
+
+    elif fuente == "Ejemplos de MNIST":
         st.caption("Imágenes del conjunto de prueba: las redes nunca las vieron al entrenar.")
         quiero = st.selectbox("Dígito", ["cualquiera"] + list(range(10)))
         if "semilla_ejemplo" not in st.session_state:
@@ -108,7 +176,7 @@ with st.sidebar:
             vista = preparar_imagen(Image.open(foto))[1]
             nombre_fuente = "cámara"
 
-    if vista is not None and vista.max() > 0:
+    if fuente != "Dibujar" and vista is not None and vista.max() > 0:
         st.image(viz.digito_grande(vista, 240), caption="Lo que reciben las redes (28 × 28)",
                  width="stretch")
         if etiqueta_real is not None:
@@ -117,6 +185,8 @@ with st.sidebar:
             st.caption("Tu imagen pasó por `preprocesamiento.py`: se quitó el fondo, se recortó, "
                        "se escaló a 20 px y se centró por su centro de masa, como en MNIST.")
 
+if fuente == "Dibujar" and vista is None:
+    st.stop()                                       # el st.info de arriba ya invita a dibujar
 if vista is None or vista.max() == 0:
     st.markdown("<div class='hero'><div><h1>Atelier neuronal</h1>"
                 "<p class='bajada'>Elige o sube un dígito en la barra lateral para empezar. "

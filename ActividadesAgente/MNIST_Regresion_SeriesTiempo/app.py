@@ -29,8 +29,11 @@ with open(os.path.join(AQUI, "estilo.css"), encoding="utf-8") as f:
     st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
 navegacion = st.navigation({
+    "Presentación": [
+        st.Page("paginas/inicio.py", title="Inicio", icon="🌸", default=True),
+    ],
     "Clasificación MNIST": [
-        st.Page("paginas/mnist.py", title="Dígitos escritos a mano", icon="🔢", default=True),
+        st.Page("paginas/mnist.py", title="Dígitos escritos a mano", icon="🔢"),
     ],
     "Regresión": [
         st.Page("paginas/regresion_lineal.py", title="Regresión lineal", icon="📈"),

@@ -129,3 +129,34 @@ def preparar_imagen(img):
     # 10) Aplanar y normalizar EXACTAMENTE igual que en el entrenamiento
     vector = (lienzo / 255.0).reshape(1, 784).astype("float32")
     return vector, vista
+
+
+# ---------------------------------------------------------------------------
+# Lienzo de dibujo (st_canvas): ya es trazo BLANCO sobre fondo NEGRO, como MNIST.
+# ---------------------------------------------------------------------------
+UMBRAL_LIENZO_VACIO = 30     # si el píxel más claro vale menos que esto, no hay dibujo
+
+
+def lienzo_a_gris(image_data):
+    """RGBA del lienzo -> arreglo (alto, ancho) uint8 en grises.
+    Los píxeles transparentes cuentan como NEGRO (aquí NO se pinta sobre blanco,
+    a diferencia de _a_gris, porque el fondo del lienzo ya es el de MNIST)."""
+    a = np.asarray(image_data, dtype=np.float32)
+    if a.ndim == 2:
+        return a.astype(np.uint8)
+    rgb = a[..., :3]
+    alfa = a[..., 3:4] / 255.0 if a.shape[-1] == 4 else 1.0
+    return (rgb * alfa).mean(axis=-1).astype(np.uint8)
+
+
+def lienzo_vacio(gris):
+    return gris is None or int(gris.max()) < UMBRAL_LIENZO_VACIO
+
+
+def preparar_dibujo(image_data):
+    """Dibujo del lienzo -> (vector, vista) con el MISMO proceso que las fotos
+    (recortar, escalar a 20 px, centrar por centro de masa). Devuelve None si está vacío."""
+    gris = lienzo_a_gris(image_data)
+    if lienzo_vacio(gris):
+        return None
+    return preparar_imagen(gris)
