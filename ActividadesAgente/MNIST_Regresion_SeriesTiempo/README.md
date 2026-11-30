@@ -1,0 +1,114 @@
+# Atelier neuronal: clasificación (MNIST), regresión y series de tiempo con redes neuronales
+
+> **Esta es la versión más completa (MNIST + regresión + series de tiempo).** Hay carpetas hermanas con versiones anteriores: `MNIST_CNN_Filtros` (solo MNIST) y `MNIST_CNN_Filtros_Regularizacion` (MNIST + regresión). La comparación con la original:
+>
+> | | `MNIST_CNN_Filtros` (original) | Esta versión |
+> |---|---|---|
+> | Contenido | Solo MNIST: red densa contra red convolucional | MNIST, regresión (recta, coseno y seno) **y series de tiempo** (pronóstico con DNN, SimpleRNN, LSTM y GRU), más una página de resumen |
+> | Red convolucional | 3 capas de filtros (16, 32 y 64), unos 55 000 parámetros | La del cuaderno: 2 capas (32 y 64 filtros), 50 186 parámetros, sin `conv_3` |
+> | Duración del entrenamiento | 6 épocas fijas | **EarlyStopping** (paciencia 3, máximo 30 épocas): se detiene sola cuando la validación deja de mejorar |
+> | Normalización | Siempre normalizada | Compara la red densa **con y sin normalizar** los píxeles |
+> | Sobreajuste | No se trata | Guía para leer las curvas de entrenamiento y validación, y marca de la época donde paró EarlyStopping |
+> | Estructura de la app | Una sola página con 5 pestañas | Menú de páginas (`st.navigation`): Clasificación MNIST, Regresión, Series de tiempo y Resumen |
+> | Partición de los datos | Aleatoria | En las series se muestra la partición del cuaderno (con **fuga de datos**) y una versión **cronológica** corregida |
+>
+> Si solo quieres ver cómo "miran" un dígito la red densa y la convolucional, la carpeta original basta. Esta versión agrega las técnicas para entrenar mejor (EarlyStopping y normalización), lleva las redes a problemas de regresión y las aplica a series de tiempo.
+
+Aplicación en Streamlit con tres secciones y un resumen, cada página con sus propios controles en la barra lateral:
+
+- **Clasificación MNIST**: cómo dos redes "miran" un dígito escrito a mano.
+- **Regresión**: una neurona que aprende una recta, y una red que intenta aprender un coseno o un seno (selector de señal).
+- **Series de tiempo**: pronóstico de un coseno y de una serie con tendencia, estacionalidad y ruido, con ventanas de 1 000 puntos para predecir 200.
+- **Resumen de modelos**: tabla con todos los modelos entrenados y lo aprendido.
+
+## Redes de MNIST
+
+- **Red densa** (la de la clase): 784 → 64 → 64 → 10 (55 050 parámetros).
+- **Red convolucional** (igual a la del cuaderno `scratchpad_4.ipynb`, 50 186 parámetros):
+
+  ```
+  Input 28×28×1 → conv_1 (32 filtros 3×3, ReLU, same) → pool_1 (2×2)   → 14×14×32
+                → conv_2 (64 filtros 3×3, ReLU, same) → pool_2 (2×2)   →  7×7×64
+                → aplanar (3136) → salida (Dense 10, softmax)
+  ```
+
+  Sin tercera capa convolucional y sin Dropout.
+- **Red densa sin normalizar** (píxeles 0-255, como en el cuaderno), solo para comparar con la normalizada.
+
+Las tres se entrenan con **EarlyStopping** (monitor `val_loss`, paciencia 3, `restore_best_weights=True`, máximo 30 épocas) y 6 000 imágenes de validación. La app muestra cuántas épocas usó cada una.
+
+## Redes de regresión
+
+- **Recta** `y = m·x + b`: una neurona sin activación (2 parámetros). Controles: pendiente, intercepto y ruido.
+- **Coseno** (2 Hz, `t` entre −2 y 2 s): se reproduce la red del cuaderno (3 capas de 10 neuronas SELU, 100 épocas), que **falla**, y se comparan versiones mejoradas. Controles: frecuencia, neuronas, capas, activación y un botón **Entrenar** (el resultado se guarda en `st.session_state`).
+- **Seno** (misma página, selector «Señal»): la red del cuaderno, 15-20-14 con tanh (659 parámetros, 20 épocas). El código escrito del cuaderno dice 15-2-39, pero el resumen ejecutado muestra 15-20-14; se usó la ejecutada y la página explica la diferencia.
+
+## Redes de series de tiempo
+
+Cuatro modelos, con la misma arquitectura del cuaderno `Parte4TAM.ipynb`: **DNN** (Dense 64 ReLU → 64 ReLU → 200), **SimpleRNN(32)**, **LSTM(32)** y **GRU(32)**, cada uno con una capa `Dense(200)` de salida. Adam, MSE, métrica MAE, 15 épocas, lotes de 32. Ventana de entrada `w = 1000` puntos y horizonte `p = 200`.
+
+- **Pronóstico del coseno** (4 Hz, `fs = 10 000`): predicción directa y autoregresiva.
+- **Serie compleja** (40 000 puntos): `0,0005·t + sen(2π·0,05·t) + 0,5·cos(2π·0,1·t) + ruido N(0; 0,15)`, semilla 42. El MSE mínimo alcanzable es la varianza del ruido, `0,15² = 0,0225`.
+- **Corrección de la fuga de datos**: en el ventaneo del cuaderno la ventana de prueba `k` es idéntica a la de entrenamiento `k+1` (se verifica con numpy en la app). Cada señal se entrena dos veces, **versión del cuaderno** y **versión corregida** (partición cronológica 70/10/20 sin ventanas que crucen entre tramos, serie estandarizada con la media y desviación del entrenamiento, EarlyStopping con paciencia 3), y la app las muestra lado a lado.
+
+Las redes de series se entrenan **una sola vez** con `entrenar_series.py`; la app solo lee los archivos de `modelos/series/`.
+
+## Qué se puede ver en la app
+
+| Sección / página | Contenido |
+|---|---|
+| **Clasificación MNIST** → Predicción | El dígito que predice cada red y sus 10 probabilidades (softmax). |
+| → Red densa | El dígito aplanado en 784 valores, las activaciones de las capas ocultas y los pesos de cada neurona vistos como imagen 28 × 28, con el cálculo de una neurona paso a paso. |
+| → Red convolucional, capa por capa | Para cada capa convolucional (`conv_1` y `conv_2`): los filtros aprendidos, los mapas de características con tu dígito, la salida del pooling y el cálculo de un píxel hecho a mano y comparado con Keras. |
+| → Laboratorio de filtros | Filtros clásicos (Sobel, Laplaciano, desenfoque…) o uno escrito por ti, y el filtro aprendido por `conv_1` que más se le parece. |
+| → Comparación | Exactitud, épocas usadas, curvas de entrenamiento y validación con la época donde paró EarlyStopping, comparación sin normalizar contra normalizada, cómo detectar sobreajuste, matrices de confusión y dígitos que la densa falla. |
+| **Regresión** → Regresión lineal | Datos contra predicción, curva MSE de entrenamiento y validación, y `m` y `b` aprendidos contra los reales. |
+| → Regresión: coseno y seno | Selector de señal. La red del cuaderno falla (y por qué), recetas mejoradas comparadas con números, y un laboratorio para entrenar tu propia red. |
+| **Series de tiempo** → Pronóstico del coseno | Qué es el ventaneo (w y p), los cuatro modelos, resultados, gráfica 2 × 2 (predicción directa y autoregresiva, con selector de ventana) y la corrección de la fuga de datos. |
+| → Serie compleja | La señal y sus tres componentes, el ventaneo, los cuatro modelos, el piso del ruido, por qué la DNN gana, la fuga de datos con su versión corregida y la comparación con el coseno. |
+| **Balance** → Resumen de modelos | Tabla con parámetros, exactitud o error en prueba y épocas usadas de todos los modelos (MNIST, regresión y series). |
+
+El dígito puede venir del conjunto de prueba de MNIST, de la carpeta `mis_imagenes/`, de una imagen subida o de la cámara. Las fotos reales pasan por `preprocesamiento.py` para quedar en el formato MNIST.
+
+## Archivos
+
+```
+MNIST_Regresion_SeriesTiempo/
+├── app.py                 portero: carga el estilo y define las páginas (st.navigation)
+├── paginas/
+│   ├── mnist.py               clasificación MNIST (5 pestañas)
+│   ├── regresion_lineal.py    regresión de una recta
+│   ├── regresion_coseno.py    regresión de un coseno o un seno (selector de señal)
+│   ├── pronostico_coseno.py   series de tiempo: pronóstico del coseno con ventanas
+│   ├── series_tiempo.py       series de tiempo: serie compleja y comparación
+│   └── resumen.py             tabla de todos los modelos
+├── comun.py               rutas, formatos de número y carga de resultados
+├── entrenar_modelos.py    entrena MNIST (3 redes) y la regresión, y guarda todo en modelos/
+├── regresion.py           datos, redes y entrenamiento de la regresión
+├── regresion_resumen.py   deja los resultados de regresión listos para metricas.json (y entrena el seno)
+├── series.py              datos, ventaneo, modelos y predicción autoregresiva de las series
+├── entrenar_series.py     entrena las series una vez y guarda modelos, métricas y predicciones
+├── series_ui.py           tablas, curvas, gráfica 2×2 y diagramas de las páginas de series
+├── visualizaciones.py     funciones de dibujo, curvas y la convolución hecha con numpy
+├── preprocesamiento.py    convierte una foto real al formato MNIST
+├── estilo.css             tipografías y colores de la página
+├── .streamlit/config.toml colores base y servidor (address 0.0.0.0 para abrir desde Windows)
+├── ejemplos/              10 dígitos de ejemplo
+├── mis_imagenes/          pon aquí tus propias fotos
+├── modelos/               (se llena al entrenar; las series quedan en modelos/series/)
+├── requirements.txt
+└── GUIA.md                instrucciones paso a paso para la VM
+```
+
+## Uso rápido
+
+```bash
+pip install -r requirements.txt
+python entrenar_modelos.py      # una sola vez (MNIST + regresión)
+python entrenar_series.py       # una sola vez (series de tiempo y seno; unos 15 min en una VM de 4 núcleos)
+streamlit run app.py            # http://localhost:8501
+```
+
+Opciones útiles de `entrenar_modelos.py`: `--epocas 5` (más rápido, para probar) y `--sin-regresion` (solo MNIST). Opciones de `entrenar_series.py`: `--solo seno|coseno|compleja` (entrena solo una parte) y `--ventanas-ar N` (cuántas ventanas de prueba llevan predicción autoregresiva; por defecto 10).
+
+Los pasos detallados están en [GUIA.md](GUIA.md).
