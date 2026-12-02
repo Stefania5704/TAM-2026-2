@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+mnist.npz
+
+# Asistente de circuitos: PDFs (salvo los de prueba), índices, OCR y PDFs subidos desde la página
+*.pdf
+!asistente_circuitos/pdfs_prueba/*.pdf
+asistente_circuitos/indices/
+asistente_circuitos/subidos/
